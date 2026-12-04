@@ -279,6 +279,13 @@ This is the Air-family text screen. Payload (verified against the capture):
 after the reference Android client sent this command. The reader answered with
 a command-specific frame: `02 00 05 01 01 0B 00 00 00 88 49 03`.
 
+Observed size limits on the same unit: 19-byte ASCII text passes;
+`TAP OR INSERT £5` (17 bytes) renders correctly, including the `£` glyph;
+`TAP OR INSERT £EXAMPLE` (23 bytes) returns status `0xFFF6`, the reader's
+`NO_SPACE_LCD` error. The screen is effectively one short line — no wrapping
+was observed. The reference clients cap plaintext at 19 bytes and report a
+clear error instead of sending an oversized prompt.
+
 The app marks this command as deprecated but still parses it; the official
 reader firmware clearly supports it. The SumUp app itself uses the
 backend-provided "display text" commands during checkout.
@@ -329,6 +336,10 @@ The app lays rows out with `y = index * 48`, a separator at `y = 208`, and a
 total label at `y = 240`. The screen is roughly 240 px tall; the reference
 implementation allows six lines (five plus a bottom label). Coordinates are
 inferred from the app's layout code, not measured.
+
+On the tested Air Pin, `0x0117` was acknowledged with status `0xFFF6`
+(`NO_SPACE_LCD`) and did not change the screen. It is not usable as a
+positioned-text or multi-line layout on that model.
 
 ### 6.5 `leave_protected_session` — module 0x02, command 0x02
 
@@ -383,6 +394,21 @@ C0 04 <total> E1 12 C5 04 00000064 C5 04 000000C8 C5 04 0000012C
 
 The app's echo uses data `<2-byte timeout><payload>`. Not implemented.
 
+### 6.10 `card_status` — module 0x01, command 0x04 (presence only)
+
+The Air Pin accepts an **empty payload** and answers with
+`02 00 06 <seq> 01 04 00 00 00 00 <crc> 03` (status OK + two flag bytes). The
+app's `CardStatus` parser interprets the response as:
+
+* bytes 6–7: response status (`00 00` = OK; `FF D5` = card mute);
+* byte 8: bit 1 = chip card available, bit 64 = chip source, bit 128 =
+  magnetic-stripe source.
+
+With a **Mifare Classic 1k** on the antenna the reply was all-zero: the reader
+did not detect it. This is an EMV card-presence query, not a general-purpose
+NFC reader, and it exposes no card data. No card-reading/APDU capability is
+implemented by this toolkit.
+
 ## 7. Responses
 
 ### Generic acknowledgement
@@ -428,8 +454,9 @@ confused.
 1. Does `0x010B display_text` work on Pin+ / Solo? It is confirmed on Air; the
    reference clients use it for every family, but only the Air path has a
    hardware test.
-2. How does the Air display wrap long text, and which character set does it
-   render? The verified capture is a short ASCII message.
+2. How does the Air display wrap long text? It does not appear to wrap: the
+   buffer rejects >~19 bytes with `0xFFF6`. Character coverage is only known
+   for ASCII and `£`.
 3. Do Air readers accept a second bond while already bonded to a phone? In our
    test a second Linux bond completed but subsequent connections were dropped;
    more hardware is needed to separate firmware behaviour from host quirks.
@@ -438,3 +465,6 @@ confused.
    `134441a1…`? This is inferred from `TransportFactory` and not hardware-tested.
 6. Does `launch_transaction` display an amount without the server-provided
    `init_transaction` payload?
+7. Is there an undiscovered bitmap/display-image command? None appears in the
+   app's command table, and the `DISPLAY_IMAGE` string in the dex is an
+   unrelated EAC/ASN.1 tag. The known plaintext interface is text-only.

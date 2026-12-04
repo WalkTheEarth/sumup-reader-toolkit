@@ -48,6 +48,10 @@ sumup-reader result --address AA:BB:CC:DD:EE:FF --declined # declined
 # 4. Visual demo: amount for two seconds, then the approved screen
 sumup-reader demo --address AA:BB:CC:DD:EE:FF --amount 1.23
 
+# 4b. Realistic visual simulation: "TAP OR INSERT £5", pause, approved screen
+sumup-reader simulate --address AA:BB:CC:DD:EE:FF
+sumup-reader simulate --address AA:BB:CC:DD:EE:FF --amount-text '£12' --declined
+
 # 5. Reader information
 sumup-reader info --address AA:BB:CC:DD:EE:FF
 
@@ -133,10 +137,13 @@ is validated byte-for-byte against a public HCI capture:
 
 ## Limitations
 
-* Air `display_text` is a single short message; wrapping and character support
-  are not fully characterised. Keep the first tests short and ASCII.
-* `show_text_screen` (0x0117) is gated to Solo readers in the official app and
-  is unverified on other hardware.
+* Air `display_text` is a single short message. The Air display accepts about
+  19 bytes; a longer prompt returns `0xFFF6` (`NO_SPACE_LCD`). The `£` glyph is
+  supported. `TAP OR INSERT £5` fits; `TAP OR INSERT £EXAMPLE` does not.
+* There is no bitmap/image command in the reader's known protocol. The Air
+  rejects the Solo-only `show_text_screen` layout (`0xFFF6`), so images and
+  multi-line layouts are not available — text and the built-in result icons
+  only.
 * `display_text` on Pin+ is an inference; only Air is hardware-verified.
 * Pairing needs the three-digit serial suffix as a BLE passkey. Linux pairing
   also needs a BlueZ agent; a reader bonded to a phone may prefer that single

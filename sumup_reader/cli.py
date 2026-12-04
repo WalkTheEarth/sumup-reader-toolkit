@@ -103,6 +103,12 @@ async def _execute(args, reader: SumUpReader) -> int:
         )
         if args.hold > 0:
             await asyncio.sleep(args.hold)
+    elif args.command == "simulate":
+        await reader.simulate_payment(
+            args.amount_text, hold_seconds=args.hold_seconds, approved=not args.declined
+        )
+        if args.hold > 0:
+            await asyncio.sleep(args.hold)
     elif args.command == "info":
         info = await reader.device_info()
         if info is None:
@@ -180,6 +186,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_demo.add_argument("--currency", default="EUR")
     p_demo.add_argument("--hold-seconds", type=float, default=2.0)
     p_demo.add_argument("--hold", type=float, default=5.0, help="seconds to stay after the result")
+
+    p_sim = sub.add_parser(
+        "simulate", help="draw a tap/insert prompt, then the approved/declined icon"
+    )
+    _add_common(p_sim, suppress=True)
+    p_sim.add_argument(
+        "--amount-text",
+        default="£5",
+        help="short prompt text after 'TAP OR INSERT' (max ~19 bytes)",
+    )
+    p_sim.add_argument("--hold-seconds", type=float, default=3.0)
+    p_sim.add_argument("--declined", action="store_true")
+    p_sim.add_argument("--hold", type=float, default=5.0, help="seconds to stay after the result")
 
     p_info = sub.add_parser("info", help="read firmware/device information")
     _add_common(p_info, suppress=True)

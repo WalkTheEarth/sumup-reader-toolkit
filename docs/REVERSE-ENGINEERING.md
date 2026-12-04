@@ -63,6 +63,15 @@ find the plaintext commands that draw on the reader display.
   The reader answered `0x010B` with a command-specific frame
   (`02 00 05 01 01 0B 00 00 00 88 49 03`).
 * `get_device_info` returned a valid TLV response (firmware 7.30, battery 96 %).
+* `card_status` (0x0104) accepted an empty payload and returned status OK plus
+  two flag bytes. With a Mifare Classic 1k on the antenna the flags were zero:
+  the interface is EMV-oriented and does not read Mifare cards.
+* `display_text` limits: 19 bytes passed, 23 bytes returned `0xFFF6`
+  (`NO_SPACE_LCD`); the `£` glyph rendered in `TAP OR INSERT £5`. The
+  Solo-style `0x0117` layout was rejected with the same error on the Air.
+* No bitmap/image command was found. The `DISPLAY_IMAGE` string in
+  classes18.dex belongs to BouncyCastle's EAC/ASN.1 tag constants, not to the
+  reader protocol.
 * A second host (Linux) could complete pairing while the reader was bonded to
   the phone, but subsequent connections were dropped during service discovery.
   The reader appears to prefer a single active bond; the phone + Android app

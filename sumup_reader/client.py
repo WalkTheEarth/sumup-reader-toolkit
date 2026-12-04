@@ -14,6 +14,7 @@ from bleak.backends.scanner import AdvertisementData
 from . import protocol as proto
 
 CHUNK_SIZE = 20  # safe for the default 23-byte ATT MTU; the app uses 244 when MTU=247
+AIR_TEXT_MAX_BYTES = 19  # observed: 19 bytes OK, 23 bytes -> 0xFFF6 NO_SPACE_LCD
 
 AIR_SERVICES = {
     # Air / Air Lite / Air Pin / Air v3 / Air v4 / 3G (BP55)
@@ -470,6 +471,12 @@ class SumUpReader:
                 timeout=timeout,
             )
         text = " ".join(line.strip() for line in lines if line.strip())
+        raw = text.encode("utf-8")
+        if not live_cart and len(raw) > AIR_TEXT_MAX_BYTES:
+            raise SumUpReaderError(
+                f"text is {len(raw)} bytes; the Air display accepts about "
+                f"{AIR_TEXT_MAX_BYTES} bytes before returning 0xFFF6 (NO_SPACE_LCD)"
+            )
         return await self.send(proto.display_text(text, seq=seq), timeout=timeout)
 
     async def show_result(
@@ -478,10 +485,14 @@ class SumUpReader:
         *,
         leave_protected_first: bool = False,
         timeout: float = 5.0,
+        display_seconds: int = 3,
     ) -> proto.Message | None:
         if leave_protected_first:
             await self.send(proto.leave_protected_session(self._next_seq()), timeout=3.0)
-        return await self.send(proto.show_result(approved, seq=self._next_seq()), timeout=timeout)
+        return await self.send(
+            proto.show_result(approved, seq=self._next_seq(), timeout_seconds=display_seconds),
+            timeout=timeout,
+        )
 
     async def device_info(self, *, timeout: float = 8.0) -> dict[int, bytes] | None:
         reply = await self.send(proto.get_device_info(self._next_seq()), timeout=timeout)
@@ -535,6 +546,24 @@ class SumUpReader:
         await self.display_text([f"DEMO {amount} - NOT A PAYMENT"])
         await asyncio.sleep(hold_seconds)
         await self.show_result(approved)
+
+    async def simulate_payment(
+        self,
+        amount_text: str = "£5",
+        *,
+        hold_seconds: float = 3.0,
+        approved: bool = True,
+    ) -> None:
+        """Draw the realistic tap/insert prompt, pause, then the result icon.
+
+        Still purely visual: no transaction exists and no money moves.  Keep
+        ``amount_text`` short; the Air display rejects prompts over ~19 bytes
+        with 0xFFF6 (NO_SPACE_LCD).  Never use this to mislead anyone.
+        """
+        text = f"TAP OR INSERT {amount_text}"
+        await self.display_text([text])
+        await asyncio.sleep(hold_seconds)
+        await self.show_result(approved, display_seconds=10)
 
     async def disconnect(self) -> None:
         with contextlib.suppress(Exception):

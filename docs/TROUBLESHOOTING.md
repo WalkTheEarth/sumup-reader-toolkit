@@ -51,7 +51,10 @@ This almost always means **the reader is not bonded to this host**.
   the client writes the name-derived wake value. If the reader stays asleep,
   the write is being rejected or the reader name is wrong.
 * `0x010B` is a single-message command, not a multi-line layout. Keep text
-  short and ASCII for the first test.
+  short: the Air accepts about 19 bytes. `TAP OR INSERT £5` fits;
+  `TAP OR INSERT £EXAMPLE` returns `0xFFF6` (`NO_SPACE_LCD`). The `£` glyph
+  works. Shorten the text if the screen stays unchanged and the reply carries
+  `FF F6`.
 
 ## The generic ACK arrives but there is no specific reply
 

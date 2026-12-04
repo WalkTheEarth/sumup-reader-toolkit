@@ -99,8 +99,10 @@ The app's sequence (`BtSmartTransport`, `PinPlusReaderDevice`):
    characteristic:
    - Air: the reader's Bluetooth name, UTF-8 (`ReaderParameters.b`).
    - Pin+: `CRC-16/XMODEM(name)` encoded **little-endian** (2 bytes).
-5. `0x31` (`'1'`) or `0x34` (`'4'`) → the reader is awake and wants a bond.
-   The app calls `BluetoothDevice.createBond()` unless already bonded.
+5. `0x31` (`'1'`) → the reader is awake and asks for a bond. The app calls
+   `BluetoothDevice.createBond()` unless already bonded.
+6. `0x34` (`'4'`) → the reader is awake and considers the link ready; the app
+   skips bonding and goes straight to subscribing to the data characteristic.
 6. After bonding (or when already bonded), subscribe to the data
    characteristic. This was the app's "transport ready" point.
 7. The app then sends `get_device_info` before marking the reader ready.

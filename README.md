@@ -63,7 +63,7 @@ from sumup_reader import SumUpReader, scan
 
 async def main():
     readers = await scan(timeout=8)
-    reader = await SumUpReader.connect(readers[0])
+    reader = await SumUpReader.connect(readers[0].device)
 
     print(reader.family, reader.service_uuid, reader.name)
 

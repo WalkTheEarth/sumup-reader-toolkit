@@ -48,7 +48,8 @@ find the plaintext commands that draw on the reader display.
   the optional `dd1c9251…` characteristic was absent and an unrelated
   `d353144b…` write characteristic was present.
 * Status characteristic is readable: `0x30` asleep, `0x33` transitions after
-  connecting, `0x34` awake and wanting a bond.
+  connecting, `0x34` awake/ready. The app only starts the bond flow for `0x31`
+  (`'1'`); `0x34` (`'4'`) is treated as already ready.
 * Writing the reader's BLE name to the wake characteristic produced the
   `0x30/0x33 → 0x34` transition.
 * Unbonded writes to the data characteristic failed with ATT `0x0E`

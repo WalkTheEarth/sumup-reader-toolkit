@@ -267,8 +267,10 @@ class SumUpReader:
         if status in (0x30, 0x33):  # asleep: send the name-derived wake code
             await self._write(self._wake_char, self._wake_payload())
             status = await self._poll_status((0x31, 0x34), timeout=8.0)
-        if status in (0x31, 0x34):
+        if status == 0x31:  # awake and asking for a bond
             await self._ensure_paired()
+        elif status == 0x34:  # awake and already ready; the app skips bonding here
+            pass
         elif status is None:
             # Stay quiet readers are tolerated; the info command will tell us
             # whether writes are actually accepted.

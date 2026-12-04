@@ -1,0 +1,86 @@
+# How this was reverse engineered
+
+This project is an independent reimplementation. No SumUp source code,
+decompiled code or proprietary binary is redistributed. The goal was narrow:
+find the plaintext commands that draw on the reader display.
+
+## Target
+
+* App: SumUp Business / `com.kaching.merchant` 2.195.0 (versionCode 263341633),
+  APKM bundle from APKMirror.
+* Relevant code: `com.sumup.reader.core.*` (classes16.dex), with the merchant
+  reader module in classes11/20/21.
+* Method: JADX decompilation for reading, plus DEX string searches for UUIDs,
+  class names and command constants.
+* Hardware: SumUp Air Pin, BLE name `SumUp 527`, random address, firmware 7.30,
+  service `d839fc3c-84dd-4c36-9126-187b07255127`.
+* Public evidence: Positive Technologies, *mPOS terminal security* (2019),
+  which contains an HCI capture of a SumUp AIR1 E001 displaying
+  "Please remove card".
+
+## Evidence ledger
+
+| Source (decompiled class) | What it established |
+|---|---|
+| `ServiceUUIDUtils` | Complete reader service UUID list and model labels |
+| `BtSmartAirTransport` | Air GATT characteristic UUIDs and raw (un-stuffed) transport |
+| `BtSmartPinPlusTransport` | Pin+ GATT UUIDs, byte-stuffing, CRC-of-name wake payload |
+| `BtSmartTransport` | Connection state machine, status-byte meanings, write/notify flow, chunking, MTU |
+| `BtSmartPinPlusEncodeUtil` | `0x0C`/`0x0E` escaping and end marker |
+| `ChunkUtil` | 20-byte (or 244-byte with MTU 247) chunking |
+| `CRC16` | Table-driven CRC-16/XMODEM, big-endian append |
+| `Utils` / `BaseMessage` | STX/length/seq/module/command/data/CRC/ETX frame |
+| `SecppUtils` | Two-byte length + type header for some commands; protected-message rejection |
+| `PinPlusAdapter` | Command send path, sequence counter, 0x0101/0x010A/0x0117 etc. |
+| `PinPlusReaderThread` | Command set, timeouts, leave-protected-then-result order |
+| `LiveCartCommand` | 0x0117 TLV layout (Solo text screen) |
+| `ResultDisplayCommand` | 0x010A approved (`0xC3`) / declined (`0xC7`) payload |
+| `LaunchTransactionCommand` | 0x011F amount/merchant TLV |
+| `ReaderCommandTypeMapper` | Command ID table and command names |
+| `ReaderCoreManager` / `ReaderPreferencesManager` | Reader name/address/service wiring; saved reader type |
+| `LiveCartOnSoloAvailableUseCase` | Why 0x0117 is Solo-only (type + firmware >= 3.3.21.1) |
+| `PinPlusDeviceInfo` | `get_device_info` response tags |
+| Android resource dump | Official reset steps: unplug, power off, hold power until “Release…”, release, beep |
+
+## Hardware observations
+
+* GATT table on the Air Pin matched `BtSmartAirTransport` exactly, except that
+  the optional `dd1c9251…` characteristic was absent and an unrelated
+  `d353144b…` write characteristic was present.
+* Status characteristic is readable: `0x30` asleep, `0x33` transitions after
+  connecting, `0x34` awake and wanting a bond.
+* Writing the reader's BLE name to the wake characteristic produced the
+  `0x30/0x33 → 0x34` transition.
+* Unbonded writes to the data characteristic failed with ATT `0x0E`
+  (*Unlikely Error*); pairing a new host failed with
+  `org.bluez.Error.AuthenticationFailed` until the reader's Bluetooth was reset.
+* `get_device_info` returned a valid TLV response (firmware 7.30, battery 96 %).
+* `display_text` and `result_display` were acknowledged with
+  `02 00 04 <seq> 80 01 00 00 <crc> 03`, but the screen could not be visually
+  confirmed in the development environment before the pairing reset.
+
+## Validation
+
+The reference Python implementation reconstructs the public Air capture
+exactly:
+
+```
+02 00 1D 06 01 0B 00 00 00 01 00 13
+50 6C 65 61 73 65 20 72 65 6D 6F 76 65 20 63 61 72 64
+00 FF 08 3C 62 03
+```
+
+`crc16("123456789") = 0x31C3` (CRC-16/XMODEM check value). The packet CRC
+`0x3C62` is reproduced by the implementation.
+
+## What remains unknown
+
+See section 9 of [PROTOCOL.md](PROTOCOL.md). The main open questions are
+whether 0x010B works on Pin+/Solo, how the Air wraps long text, and whether the
+result screen is accepted outside a transaction.
+
+## Clean-room note
+
+The toolkit was written from the observed packet formats and constants. It
+contains no copied decompiled methods, resource files or assets from the SumUp
+app.

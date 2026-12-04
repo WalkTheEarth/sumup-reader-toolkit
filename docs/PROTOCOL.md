@@ -16,7 +16,7 @@ observations; it is not SumUp documentation and it is not complete.
 | Static analysis of the SumUp Business Android app `com.kaching.merchant` 2.195.0 (classes `com.sumup.reader.core.*`, `com.sumup.merchant.reader.*`) | GATT UUIDs, framing, CRC, stuffing, command builders, handshake logic, wake payloads, reader-model gates |
 | Positive Technologies, *mPOS terminal security* (2019), SumUp AIR1 E001 HCI capture | Exact `display_text` (0x010B) packet and CRC for a real SumUp Air |
 | Live SumUp Air Pin, firmware 7.30, service `d839fc3c-84dd-4c36-9126-187b07255127` | GATT table, readable status byte, wake transition `0` → `3` → `4`, refusal of unbonded writes, device-info response, and **visual confirmation that `display_text` and `result_display` render on the screen** |
-| Android app + phone camera, 2026-12-04 | Reader displayed `HELLO SUMUP` (0x010B) and `Payment approved` (0x010A); reader answered 0x010B with a command-specific reply |
+| Android app + phone camera, 2026-12-04 | Reader displayed `HELLO SUMUP` (0x010B, timeout 0), `Payment approved` and `Payment declined` (0x010A). `get_device_info` and `card_status` replies parsed successfully. `echo`, `enter_tip` and idle `terminate_transaction` were rejected |
 
 Confidence is high for the frame format, CRC, `get_device_info`, `display_text`,
 `result_display` and the connection/wake logic: the captured Air packet is
@@ -258,7 +258,9 @@ Observed tags on Air Pin firmware 7.30:
 | `D0` | Bluetooth firmware version | `0x0000071E` |
 | `DF 1F`, `DF 20` | additional vendor data | – |
 
-The app waits for this response before considering a reader ready.
+The app requests this immediately after the transport is ready and updates the
+reader panel when the response arrives. It does not block the ready state on
+the response.
 
 ### 6.2 `display_text` — module 0x01, command 0x0B
 
@@ -272,12 +274,16 @@ This is the Air-family text screen. Payload (verified against the capture):
 * The text in the capture is ASCII. The reader's display font may only cover a
   subset of Unicode; the reference implementation sends UTF-8.
 * Maximum text: 254 bytes (the length field is one byte).
-* The meaning of the `00 00 00 01 00` prefix and `FF 08` suffix is not
-  documented by the app; the captured packet uses them unchanged.
+* The meaning of the `00 00 00 01 00` prefix is not documented by the app; the
+  captured packet uses it unchanged. The final `FF` is followed by a timeout in
+  seconds. The official app uses `00` for its persistent “SumUp PIN+” screen;
+  the public capture used `08`.
 
 **Verified on hardware:** an Air Pin (firmware 7.30) rendered `HELLO SUMUP`
 after the reference Android client sent this command. The reader answered with
-a command-specific frame: `02 00 05 01 01 0B 00 00 00 88 49 03`.
+a command-specific frame: `02 00 05 01 01 0B 00 00 00 88 49 03`. With the
+timeout byte set to `00`, `HELLO SUMUP` remained on the display across app and
+camera switches until it was replaced.
 
 Observed size limits on the same unit: 19-byte ASCII text passes;
 `TAP OR INSERT £5` (17 bytes) renders correctly, including the `£` glyph;
@@ -304,9 +310,11 @@ a **drawing command only**: no transaction exists and no money moves.
 
 **Verified on hardware:** an Air Pin displayed `Payment approved` while idle
 (no transaction) after the reference Android client sent `0xC3` with a 10 s
-timeout. This confirms it can be used as a purely visual result screen.
+timeout, and `Payment declined` after `0xC7`. The reader also sent a later
+`0xFFFE` frame for each command; this did not prevent the screen from being
+drawn. This confirms it can be used as a purely visual result screen.
 
-### 6.4 `show_text_screen` — module 0x01, command 0x11
+### 6.4 `show_text_screen` — module 0x01, command 0x17
 
 **Solo-only in the official app.** `LiveCartOnSoloAvailableUseCase` requires the
 saved reader type to be SOLO, the feature flag to be on, and firmware
@@ -349,7 +357,9 @@ abandoning a protected payment flow. It is safe to try before
 
 ### 6.6 `terminate_transaction` — module 0x90, command 0x01
 
-Empty payload. Sent to abort the payment flow / return the reader to idle.
+Empty payload. Sent to abort the payment flow / return the reader to idle. On
+the tested idle Air Pin it was rejected with `0xFFFA`; it is kept as a protocol
+note, not exposed by the reference app.
 
 ### 6.7 `launch_transaction` — module 0x01, command 0x1F (experimental)
 
@@ -390,9 +400,15 @@ or, without custom rates, the app's fixed 1/2/3 % screen:
 C0 04 <total> E1 12 C5 04 00000064 C5 04 000000C8 C5 04 0000012C
 ```
 
+On the tested Air Pin an idle `0x011D` returned `0xFFFA` and did not draw a
+screen, so the reference Android app does not expose it. It is likely
+transaction-gated.
+
 ### 6.9 `echo` — module 0x01, command 0xFE
 
-The app's echo uses data `<2-byte timeout><payload>`. Not implemented.
+The app's echo uses data `<2-byte timeout><payload>`. On the tested Air Pin a
+plain `PING` payload returned `0xFFAB`; with the timeout prefix the command was
+not pursued further. It is not exposed by the reference app.
 
 ### 6.10 `card_status` — module 0x01, command 0x04 (presence only)
 
@@ -407,7 +423,8 @@ app's `CardStatus` parser interprets the response as:
 With a **Mifare Classic 1k** on the antenna the reply was all-zero: the reader
 did not detect it. This is an EMV card-presence query, not a general-purpose
 NFC reader, and it exposes no card data. No card-reading/APDU capability is
-implemented by this toolkit.
+implemented by this toolkit. The reference Android app queries this on connect
+and on demand via **Check card**.
 
 ## 7. Responses
 
@@ -431,9 +448,11 @@ with the same sequence byte, the same module/command as the request, and
 events use module `0x81`.
 
 The reference clients wait for the module/command-specific response and fall
-back to the generic ACK after a short grace period (1 s). They do not
-automatically retry on sequence errors; reconnect if the link becomes
-confused.
+back to the generic ACK. The Android app now completes the request as soon as
+the generic ACK arrives and treats any later module/command frame as a
+separate reader event, so a fast second tap is not blocked by the 1 s grace
+window. They do not automatically retry on sequence errors; reconnect if the
+link becomes confused.
 
 ## 8. Security model (for display work)
 

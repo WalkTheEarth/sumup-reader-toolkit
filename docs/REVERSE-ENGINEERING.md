@@ -59,10 +59,15 @@ find the plaintext commands that draw on the reader display.
   `Device1.Pair()` with `PAIR OK`.
 * The Android reference client reused the phone's existing OS bond and then
   successfully sent `display_text` and `result_display`. The phone camera
-  confirmed the reader screen showed **HELLO SUMUP** and **Payment approved**.
-  The reader answered `0x010B` with a command-specific frame
-  (`02 00 05 01 01 0B 00 00 00 88 49 03`).
-* `get_device_info` returned a valid TLV response (firmware 7.30, battery 96 %).
+  confirmed the reader screen showed **HELLO SUMUP**, **Payment approved** and
+  **Payment declined**. With the display timeout byte set to `0`, the text
+  remained on screen until it was replaced. The reader answered `0x010B` with
+  a command-specific frame (`02 00 05 01 01 0B 00 00 00 88 49 03`).
+* `get_device_info` returned a valid TLV response (application firmware
+  2.0.0.7, Bluetooth firmware 7.30, battery, serial, part number).
+* `echo` (0x01FE), `enter_tip` (0x011D) and an idle `terminate_transaction`
+  (0x9001) were rejected with `0xFFAB`, `0xFFFA` and `0xFFFA` respectively. They
+  are likely transaction-gated and are not exposed in the reference app.
 * `card_status` (0x0104) accepted an empty payload and returned status OK plus
   two flag bytes. With a Mifare Classic 1k on the antenna the flags were zero:
   the interface is EMV-oriented and does not read Mifare cards.

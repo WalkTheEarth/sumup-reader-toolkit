@@ -13,12 +13,17 @@ display commands that the official Android app uses. It can:
 * run a purely visual "payment demo" (amount screen → result screen);
 * try the Solo-only multi-line cart layout (`show_text_screen`, 0x0117);
 * read firmware/serial/battery information (`get_device_info`, 0x0101);
-* send experimental `launch_transaction` / `terminate_transaction` commands.
+* send experimental `launch_transaction` / `terminate_transaction` commands
+  (transaction-gated; an idle `terminate_transaction` was rejected on the
+  tested Air Pin).
 
-**Hardware-verified** on a SumUp Air Pin (firmware 7.30): the Air
-`display_text` command rendered `HELLO SUMUP`, and `result_display` rendered
-`Payment approved`. The same wire packets are covered by the test suite and the
-public Air capture below.
+**Hardware-verified** on a SumUp Air Pin (Bluetooth firmware 7.30, application
+firmware 2.0.0.7): the Air `display_text` command rendered `HELLO SUMUP`
+(persistent with timeout 0), and `result_display` rendered `Payment approved`
+and `Payment declined`. `get_device_info` and `card_status` replies were parsed
+successfully. `echo` (0xFFAB), `enter_tip` (0xFFFA) and an idle
+`terminate_transaction` (0xFFFA) were rejected. The same wire packets are
+covered by the test suite and the public Air capture below.
 
 ## Install
 

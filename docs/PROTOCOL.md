@@ -15,11 +15,14 @@ observations; it is not SumUp documentation and it is not complete.
 |---|---|
 | Static analysis of the SumUp Business Android app `com.kaching.merchant` 2.195.0 (classes `com.sumup.reader.core.*`, `com.sumup.merchant.reader.*`) | GATT UUIDs, framing, CRC, stuffing, command builders, handshake logic, wake payloads, reader-model gates |
 | Positive Technologies, *mPOS terminal security* (2019), SumUp AIR1 E001 HCI capture | Exact `display_text` (0x010B) packet and CRC for a real SumUp Air |
-| Live SumUp Air Pin, BLE name `SumUp 527`, firmware 7.30, service `d839fc3c-84dd-4c36-9126-187b07255127` | GATT table, readable status byte, wake transition `0` → `3` → `4`, refusal of unbonded writes, device-info response |
+| Live SumUp Air Pin, firmware 7.30, service `d839fc3c-84dd-4c36-9126-187b07255127` | GATT table, readable status byte, wake transition `0` → `3` → `4`, refusal of unbonded writes, device-info response, and **visual confirmation that `display_text` and `result_display` render on the screen** |
+| Android app + phone camera, 2026-12-04 | Reader displayed `HELLO SUMUP` (0x010B) and `Payment approved` (0x010A); reader answered 0x010B with a command-specific reply |
 
-Confidence is high for the frame format, CRC, `get_device_info`, `display_text`
-and the connection/wake logic: the captured Air packet is reproduced
-byte-for-byte by the reference implementation (`CRC = 0x3C62`).
+Confidence is high for the frame format, CRC, `get_device_info`, `display_text`,
+`result_display` and the connection/wake logic: the captured Air packet is
+reproduced byte-for-byte by the reference implementation (`CRC = 0x3C62`), and
+both display commands were seen on a physical Air Pin. The reader-specific
+pairing flow is now also characterised (see section 3).
 
 Confidence is lower for `show_text_screen` (0x0117): the app gates it to Solo
 readers, and the TLV layout comes from the app builder rather than a capture.
@@ -118,12 +121,24 @@ Timeouts in the app: 3 s for Air wake, 5–6 s for some Pin+ variants, and up to
 
 The Air advertises LE Secure Connections ("4.2 LESC eval" in its Device
 Information service). The app does not handle a passkey itself; it relies on
-Android's `createBond()` (Just Works).
+Android's `createBond()`. The reader's setup flow asks the user for the
+**last three digits of the reader's serial number** (for `SumUp 123`: `123`).
+That value is the BLE passkey.
 
-A reader that is already bonded to a phone refuses a new host: BlueZ reports
-`org.bluez.Error.AuthenticationFailed`, and the reader answers GATT writes with
-ATT error `0x0E` (*Unlikely Error*). Reset the reader's Bluetooth link first —
-the official app's troubleshooting strings describe the procedure:
+* **Android:** the SumUp app performs the bond through the OS. Once the phone
+  is bonded, other Android apps on the same phone can reuse the OS bond —
+  this is how the reference Android client was verified.
+* **Linux/BlueZ:** register an agent with the `KeyboardDisplay` capability and
+  return the three-digit value from `RequestPasskey`; `Device1.Pair()` then
+  completes with `PAIR OK`. A reader that is already bonded to a phone may
+  still drop connections from a second host during service discovery, so use
+  the phone's bond (Android app) or make the desired host the only bond.
+
+A reader that is already bonded to another phone refuses writes until pairing
+is resolved. BlueZ reports `org.bluez.Error.AuthenticationFailed` for a
+rejected pair, and the reader answers GATT writes with ATT error `0x0E`
+(*Unlikely Error*). Reset the reader's Bluetooth link first — the official
+app's troubleshooting strings describe the procedure:
 
 1. Unplug the reader and switch it off.
 2. Hold the power button until the display shows `Release…`.
@@ -260,6 +275,10 @@ This is the Air-family text screen. Payload (verified against the capture):
 * The meaning of the `00 00 00 01 00` prefix and `FF 08` suffix is not
   documented by the app; the captured packet uses them unchanged.
 
+**Verified on hardware:** an Air Pin (firmware 7.30) rendered `HELLO SUMUP`
+after the reference Android client sent this command. The reader answered with
+a command-specific frame: `02 00 05 01 01 0B 00 00 00 88 49 03`.
+
 The app marks this command as deprecated but still parses it; the official
 reader firmware clearly supports it. The SumUp app itself uses the
 backend-provided "display text" commands during checkout.
@@ -275,6 +294,10 @@ Payload: `status 00 timeout_seconds`.
 
 The app sends it with `timeout = 3` after leaving the protected session. It is
 a **drawing command only**: no transaction exists and no money moves.
+
+**Verified on hardware:** an Air Pin displayed `Payment approved` while idle
+(no transaction) after the reference Android client sent `0xC3` with a 10 s
+timeout. This confirms it can be used as a purely visual result screen.
 
 ### 6.4 `show_text_screen` — module 0x01, command 0x11
 
@@ -402,12 +425,14 @@ confused.
 
 ## 9. Open questions
 
-1. Does `0x010B display_text` work on Pin+ / Solo? The reference clients use it
-   for every family, but only the Air path has a hardware capture.
+1. Does `0x010B display_text` work on Pin+ / Solo? It is confirmed on Air; the
+   reference clients use it for every family, but only the Air path has a
+   hardware test.
 2. How does the Air display wrap long text, and which character set does it
-   render? The capture is a single short ASCII sentence.
-3. Is `result_display` accepted outside a transaction, or only after leaving a
-   protected session? The app always sends it at the end of a flow.
+   render? The verified capture is a short ASCII message.
+3. Do Air readers accept a second bond while already bonded to a phone? In our
+   test a second Linux bond completed but subsequent connections were dropped;
+   more hardware is needed to separate firmware behaviour from host quirks.
 4. Is the newer `0x0E 0x0F` end marker required for current Pin+ firmware?
 5. Do Solo readers use the same Air characteristics under service
    `134441a1…`? This is inferred from `TransportFactory` and not hardware-tested.

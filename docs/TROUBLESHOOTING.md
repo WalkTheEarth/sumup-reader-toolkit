@@ -16,18 +16,24 @@
 
 This almost always means **the reader is not bonded to this host**.
 
-1. Try pairing:
-   * Linux: `bluetoothctl --agent NoInputNoOutput pair <ADDRESS>`
-   * Python: `SumUpReader.connect(..., pair=True)` (the default)
-   * Android app: it calls `createBond()` automatically when the status byte is
-     `0x31`/`0x34`.
+1. Pair with the reader's passkey: the SumUp app asks for the **last three
+   digits of the reader's serial number** during setup (for `SumUp 123`, that
+   is `123`). Use that value as the BLE passkey.
+   * Android: pair it in the SumUp app first; other apps on the same phone can
+     then reuse the OS bond.
+   * Linux: run a BlueZ agent that returns the value from `RequestPasskey`
+     (capability `KeyboardDisplay`), then `Device1.Pair()`. Our test with
+     `123` reached `PAIR OK`.
 2. If pairing fails with `AuthenticationFailed`, the reader is probably still
    bonded to another phone. Reset its Bluetooth link:
    1. Unplug the reader and switch it off.
    2. Hold the power button until the display shows **“Release…”**.
    3. Release promptly and wait for the **beep**.
    4. Scan, pair and connect again.
-3. After the reset you may need to pair the reader with the official SumUp app
+3. A reader that is already bonded to a phone may accept a second bond but drop
+   later connections from the second host. Use the phone's existing bond
+   (Android app), or reset and make the desired host the only bond.
+4. After the reset you may need to pair the reader with the official SumUp app
    again for normal payments.
 
 ## The reader connects but the screen stays blank

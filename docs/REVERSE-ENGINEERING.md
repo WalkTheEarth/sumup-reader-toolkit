@@ -12,7 +12,7 @@ find the plaintext commands that draw on the reader display.
   reader module in classes11/20/21.
 * Method: JADX decompilation for reading, plus DEX string searches for UUIDs,
   class names and command constants.
-* Hardware: SumUp Air Pin, BLE name `SumUp 527`, random address, firmware 7.30,
+* Hardware: SumUp Air Pin, random address, firmware 7.30,
   service `d839fc3c-84dd-4c36-9126-187b07255127`.
 * Public evidence: Positive Technologies, *mPOS terminal security* (2019),
   which contains an HCI capture of a SumUp AIR1 E001 displaying
@@ -53,12 +53,20 @@ find the plaintext commands that draw on the reader display.
 * Writing the reader's BLE name to the wake characteristic produced the
   `0x30/0x33 → 0x34` transition.
 * Unbonded writes to the data characteristic failed with ATT `0x0E`
-  (*Unlikely Error*); pairing a new host failed with
-  `org.bluez.Error.AuthenticationFailed` until the reader's Bluetooth was reset.
+  (*Unlikely Error*). Pairing required the **last three digits of the reader's
+  serial number** (the SumUp app asks for this during setup; for `SumUp 123`
+  the value is `123`). A BlueZ agent returning that passkey completed
+  `Device1.Pair()` with `PAIR OK`.
+* The Android reference client reused the phone's existing OS bond and then
+  successfully sent `display_text` and `result_display`. The phone camera
+  confirmed the reader screen showed **HELLO SUMUP** and **Payment approved**.
+  The reader answered `0x010B` with a command-specific frame
+  (`02 00 05 01 01 0B 00 00 00 88 49 03`).
 * `get_device_info` returned a valid TLV response (firmware 7.30, battery 96 %).
-* `display_text` and `result_display` were acknowledged with
-  `02 00 04 <seq> 80 01 00 00 <crc> 03`, but the screen could not be visually
-  confirmed in the development environment before the pairing reset.
+* A second host (Linux) could complete pairing while the reader was bonded to
+  the phone, but subsequent connections were dropped during service discovery.
+  The reader appears to prefer a single active bond; the phone + Android app
+  path is the verified one.
 
 ## Validation
 
@@ -74,11 +82,17 @@ exactly:
 `crc16("123456789") = 0x31C3` (CRC-16/XMODEM check value). The packet CRC
 `0x3C62` is reproduced by the implementation.
 
+On a physical Air Pin (firmware 7.30) the reference Android client displayed
+`HELLO SUMUP` via `display_text` (0x010B) and `Payment approved` via
+`result_display` (0x010A); both were photographed through a phone camera. The
+reader also returned a command-specific reply to 0x010B, not just the generic
+`0x8001` acknowledgement.
+
 ## What remains unknown
 
 See section 9 of [PROTOCOL.md](PROTOCOL.md). The main open questions are
-whether 0x010B works on Pin+/Solo, how the Air wraps long text, and whether the
-result screen is accepted outside a transaction.
+whether 0x010B works on Pin+/Solo, how the Air wraps long text, and whether a
+reader can keep more than one bond at a time.
 
 ## Clean-room note
 

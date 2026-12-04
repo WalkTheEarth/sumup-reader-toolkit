@@ -15,6 +15,11 @@ display commands that the official Android app uses. It can:
 * read firmware/serial/battery information (`get_device_info`, 0x0101);
 * send experimental `launch_transaction` / `terminate_transaction` commands.
 
+**Hardware-verified** on a SumUp Air Pin (firmware 7.30): the Air
+`display_text` command rendered `HELLO SUMUP`, and `result_display` rendered
+`Payment approved`. The same wire packets are covered by the test suite and the
+public Air capture below.
+
 ## Install
 
 ```bash
@@ -87,10 +92,20 @@ the pairing attempt.
 
 ## Pairing the reader
 
-The Air reader requires a BLE bond before it accepts writes. The toolkit calls
-bleak's `pair()` after waking the reader. If the reader is still bonded to
-another phone, pairing is rejected with `AuthenticationFailed` and writes fail
-with ATT `0x0E` (*Unlikely Error*). Reset the reader's Bluetooth link:
+The Air reader requires a BLE bond before it accepts writes, and pairing needs
+a passkey: the **last three digits of the reader's serial number**. The SumUp
+app asks for this during reader setup (for `SumUp 123`, enter `123`).
+
+* **Easiest path:** pair the reader with the SumUp app on a phone, then run the
+  Android app on that phone — it reuses the phone's existing OS bond.
+* **Linux:** register a BlueZ agent with the `KeyboardDisplay` capability that
+  returns the three-digit value from `RequestPasskey`, then pair. For example,
+  `bluetoothctl --agent KeyboardDisplay` and enter `123` when prompted, or use
+  a small D-Bus agent. Once bonded, `SumUpReader.connect()` reuses the bond.
+
+If the reader is still bonded to another phone, pairing is rejected with
+`AuthenticationFailed` and writes fail with ATT `0x0E` (*Unlikely Error*).
+Reset the reader's Bluetooth link:
 
 1. Unplug the reader and switch it off.
 2. Hold the power button until the screen shows **“Release…”**.
@@ -100,10 +115,14 @@ with ATT `0x0E` (*Unlikely Error*). Reset the reader's Bluetooth link:
 On Linux you can also pair manually:
 
 ```bash
-bluetoothctl --agent NoInputNoOutput pair AA:BB:CC:DD:EE:FF
+bluetoothctl --agent KeyboardDisplay pair AA:BB:CC:DD:EE:FF
+# enter the last three digits of the serial number when prompted
 ```
 
-You may need to pair the reader with the official SumUp app again afterwards.
+A reader that is already bonded to a phone may accept a second bond but drop
+subsequent connections from the second host; make the desired host the only
+bond if you see that. You may need to pair the reader with the official SumUp
+app again afterwards.
 
 ## How it works
 
@@ -118,7 +137,10 @@ is validated byte-for-byte against a public HCI capture:
   are not fully characterised. Keep the first tests short and ASCII.
 * `show_text_screen` (0x0117) is gated to Solo readers in the official app and
   is unverified on other hardware.
-* `display_text` on Pin+ is an inference; only the Air path has a capture.
+* `display_text` on Pin+ is an inference; only Air is hardware-verified.
+* Pairing needs the three-digit serial suffix as a BLE passkey. Linux pairing
+  also needs a BlueZ agent; a reader bonded to a phone may prefer that single
+  bond.
 * `launch_transaction` needs a server-issued session from SumUp and will
   probably be ignored or time out without it. It cannot take a payment.
 * No protected session (SECPP), no payments, no refunds, no printing.
